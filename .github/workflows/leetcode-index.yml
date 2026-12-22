@@ -1,0 +1,51 @@
+name: Organize LeetCode solutions
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: leetcode-index-main
+  cancel-in-progress: false
+
+jobs:
+  index:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Test organizer
+        run: python3 -m unittest discover -s automation -p 'test_*.py' -v
+      - name: Generate and save indexes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # Regenerate from latest main if another LeetHub upload races this run.
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard origin/main
+            python3 automation/leetcode_index.py
+            git add -- LEETCODE_HISTORY.md ':(glob)**/LEETCODE_INDEX.md'
+            if [ -f automation/leetcode_metadata.json ]; then
+              git add -- automation/leetcode_metadata.json
+            fi
+            if git diff --cached --quiet; then
+              echo 'Indexes are already up to date.'
+              exit 0
+            fi
+            git commit -m 'chore: update LeetCode solution indexes'
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+          done
+          echo 'Could not push after three attempts; use Run workflow to retry.' >&2
+          exit 1
